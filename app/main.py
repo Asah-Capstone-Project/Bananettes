@@ -14,6 +14,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Request, Security
+from fastapi.responses import RedirectResponse
 from fastapi.security import APIKeyHeader
 
 # Lokal: baca service/.env. Di Hugging Face file ini tidak ada; secret Space dipakai langsung.
@@ -60,6 +61,12 @@ async def catat_request(request: Request, call_next):
     log.info("%s %s -> %s %.0fms request_id=%s", request.method, request.url.path,
              resp.status_code, (time.perf_counter() - mulai) * 1000, rid)
     return resp
+
+
+@app.get("/", include_in_schema=False)
+def beranda():
+    """Alamat utama diarahkan ke dokumentasi Swagger supaya tidak kosong saat dibuka di browser."""
+    return RedirectResponse(url="/docs")
 
 
 @app.get("/health", tags=["sistem"], summary="Pemanasan dan cek hidup (tanpa API key)")
