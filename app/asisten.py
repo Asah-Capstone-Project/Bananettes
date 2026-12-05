@@ -10,7 +10,7 @@ Alur satu pertanyaan:
 5. Intent prediction/sales tanpa data di `context` -> jawaban tetap, diarahkan ke halaman yang tepat.
 6. Gemini menjawab hanya dari dokumen dan `context`. Jawaban dicek: tidak kosong, tidak terlalu panjang,
    dan setiap angka harus ada di data (anti mengarang angka).
-7. Navigasi hanya dari daftar rute aplikasi (rute_aplikasi.json).
+7. Navigasi hanya dari daftar rute aplikasi (rute_aplikasi.json, sesuai Kontrak API v1.4).
 
 Model dan potongan dokumen dibangun oleh scripts/bangun_asisten.py -> model/asisten.joblib.
 """
@@ -147,7 +147,7 @@ def pilih_navigasi(intent: str, teks: str, dokumen: list[tuple[dict, float]]) ->
     """Rute dipilih dengan aturan sederhana, lalu dicek ada di daftar rute aplikasi."""
     t = normalisasi(teks)
     if intent == "prediction":
-        rute = "/riwayat" if re.search(r"\b(kemarin|riwayat|sebelumnya|minggu lalu|lalu)\b", t) else "/prediksi"
+        rute = "/riwayat-prediksi" if re.search(r"\b(kemarin|riwayat|sebelumnya|minggu lalu|lalu)\b", t) else "/prediksi"
     elif intent == "sales":
         rute = "/data-penjualan" if re.search(r"\b(catat|input|unggah|upload|ubah|hapus|edit)\b", t) else "/dashboard"
     elif intent == "system_guide":
@@ -155,13 +155,15 @@ def pilih_navigasi(intent: str, teks: str, dokumen: list[tuple[dict, float]]) ->
         if re.search(r"\b(unggah|upload|file|csv|xlsx|excel|template|catat|input|kolom|hapus|ganti angka)\b", t):
             rute = "/data-penjualan"
         elif re.search(r"\b(riwayat)\b", t):
-            rute = "/riwayat"
+            rute = "/riwayat-prediksi"
         elif re.search(r"\b(dashboard|grafik|tren)\b", t):
             rute = "/dashboard"
         elif re.search(r"\b(rekomendasi|prediksi|penjelasan)\b", t):
             rute = "/prediksi"
         elif dokumen and dokumen[0][0].get("rute"):
             rute = dokumen[0][0]["rute"]
+        else:
+            rute = "/panduan"
     else:
         rute = None
     daftar = rute_valid()
