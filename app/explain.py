@@ -166,7 +166,12 @@ async def panggil_gemini(prompt: str, kode: str = "EXPLANATION", max_tokens: int
     if r.status_code in (400, 401, 403) and "API_KEY" in r.text.upper():
         raise AEError(503, f"{kode}_UNAVAILABLE", "API key Gemini ditolak (salah atau tidak aktif)")
     if r.status_code >= 400:
-        raise AEError(503, f"{kode}_UNAVAILABLE", f"Gemini menjawab HTTP {r.status_code}")
+        # Alasan dari Google (misalnya lokasi server tidak didukung) ikut ditampilkan agar mudah dicari penyebabnya.
+        try:
+            alasan = str(r.json()["error"]["message"])[:200]
+        except (KeyError, TypeError, ValueError):
+            alasan = ""
+        raise AEError(503, f"{kode}_UNAVAILABLE", f"Gemini menjawab HTTP {r.status_code}" + (f": {alasan}" if alasan else ""))
     try:
         parts = r.json()["candidates"][0]["content"]["parts"]
         return "".join(p.get("text", "") for p in parts)
