@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Request, Security
+from fastapi import Depends, FastAPI, Request, Response, Security
 from fastapi.responses import RedirectResponse
 from fastapi.security import APIKeyHeader
 
@@ -21,10 +21,11 @@ from fastapi.security import APIKeyHeader
 # override=False: variabel yang sudah diset di sistem tidak ditimpa.
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
+from . import asisten
 from . import forecast as fc
 from .errors import AEError, pasang_handler
 from .explain import buat_penjelasan
-from .schemas import (ChatRequest, ErrorBody, ExplanationRequest, ExplanationResponse,
+from .schemas import (ChatRequest, ChatResponse, ErrorBody, ExplanationRequest, ExplanationResponse,
                       ForecastRequest, ForecastResponse)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -34,8 +35,9 @@ ERR = {"model": ErrorBody, "description": 'Format: {"error": {"code": "...", "me
 
 app = FastAPI(
     title="BanaPlan AI Service",
-    version="0.1.0",
-    description="Layanan forecast dan penjelasan untuk Back-end BanaPlan. Kontrak API v1.2, contract_version \"1\".",
+    version="0.2.0",
+    description=("Layanan forecast, penjelasan, dan AI Assistant untuk Back-end BanaPlan. "
+                 "Kontrak API v1.2, contract_version \"1\"."),
 )
 pasang_handler(app)
 
@@ -76,6 +78,7 @@ def health():
         "contract_version": "1",
         "model_version": fc.versi_aktif(),
         "recommendation_rule_version": fc.RULE_VERSION,
+        "assistant_version": asisten.versi(),
     }
 
 
@@ -106,10 +109,19 @@ async def post_explanations(req: ExplanationRequest) -> ExplanationResponse:
 
 @app.post(
     "/v1/assistant/chat",
+    response_model=ChatResponse,
     tags=["asisten"],
-    summary="Smart Navigation (Tambahan, belum dikerjakan)",
+    summary="AI Assistant: RAG dokumen Bananettes + intent + guardrails (Tambahan)",
+    description=(
+        "Menjawab pertanyaan pemilik dari dokumen internal Bananettes (RAG) dan `context` dari Back-end. "
+        "Pertanyaan di luar konteks ditolak sopan dengan respons 200 dan intent `other`. "
+        "`navigation.route` selalu salah satu rute di daftar rute aplikasi, atau null. "
+        "Header respons `X-Assistant-Guardrail` berisi jenis penolakan (untuk pemantauan)."),
     dependencies=[Depends(wajib_api_key)],
-    responses={401: ERR, 422: ERR, 501: ERR},
+    responses={401: ERR, 422: ERR, 429: ERR, 502: ERR, 503: ERR, 504: ERR},
 )
-def post_chat(req: ChatRequest):
-    raise AEError(501, "NOT_IMPLEMENTED", "Asisten chat belum tersedia di versi ini")
+async def post_chat(req: ChatRequest, response: Response) -> ChatResponse:
+    hasil = await asisten.jawab(req)
+    if hasil._guardrail:
+        response.headers["X-Assistant-Guardrail"] = hasil._guardrail
+    return hasil

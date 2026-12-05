@@ -130,16 +130,17 @@ def periksa_teks(teks: str, req: ExplanationRequest) -> str:
     return teks
 
 
-async def panggil_gemini(prompt: str) -> str:
+async def panggil_gemini(prompt: str, kode: str = "EXPLANATION", max_tokens: int = 512) -> str:
+    """Panggil Gemini. `kode` jadi awalan kode error (EXPLANATION_... atau ASSISTANT_...)."""
     kunci = os.getenv("GEMINI_API_KEY", "").strip()
     if not kunci:
-        raise AEError(503, "EXPLANATION_UNAVAILABLE", "GEMINI_API_KEY belum diset di layanan AI")
+        raise AEError(503, f"{kode}_UNAVAILABLE", "GEMINI_API_KEY belum diset di layanan AI")
     # gemini-2.5-flash tidak lagi tersedia untuk akun baru (per Desember 2026); Google menyarankan gemini-3.5-flash-lite.
     model = os.getenv("GEMINI_MODEL", MODEL_DEFAULT)
     batas = float(os.getenv("GEMINI_TIMEOUT_S", "15"))
     body = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 512},
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": max_tokens},
     }
     if model.startswith("gemini-2.5"):
         body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
@@ -154,18 +155,18 @@ async def panggil_gemini(prompt: str) -> str:
                 r = await client.post(GEMINI_URL.format(model=model), json=body, headers={"x-goog-api-key": kunci},
                                       timeout=sisa - 1)
     except httpx.TimeoutException as exc:
-        raise AEError(504, "EXPLANATION_TIMEOUT", f"Gemini tidak menjawab dalam {batas:g} detik") from exc
+        raise AEError(504, f"{kode}_TIMEOUT", f"Gemini tidak menjawab dalam {batas:g} detik") from exc
     except httpx.HTTPError as exc:
-        raise AEError(503, "EXPLANATION_UNAVAILABLE", "Tidak bisa terhubung ke Gemini") from exc
+        raise AEError(503, f"{kode}_UNAVAILABLE", "Tidak bisa terhubung ke Gemini") from exc
 
     if r.status_code == 404:
-        raise AEError(503, "EXPLANATION_UNAVAILABLE", f"Model Gemini '{model}' tidak tersedia; ganti GEMINI_MODEL")
+        raise AEError(503, f"{kode}_UNAVAILABLE", f"Model Gemini '{model}' tidak tersedia; ganti GEMINI_MODEL")
     if r.status_code == 429:
-        raise AEError(429, "EXPLANATION_QUOTA_EXCEEDED", "Kuota Gemini habis")
+        raise AEError(429, f"{kode}_QUOTA_EXCEEDED", "Kuota Gemini habis")
     if r.status_code in (400, 401, 403) and "API_KEY" in r.text.upper():
-        raise AEError(503, "EXPLANATION_UNAVAILABLE", "API key Gemini ditolak (salah atau tidak aktif)")
+        raise AEError(503, f"{kode}_UNAVAILABLE", "API key Gemini ditolak (salah atau tidak aktif)")
     if r.status_code >= 400:
-        raise AEError(503, "EXPLANATION_UNAVAILABLE", f"Gemini menjawab HTTP {r.status_code}")
+        raise AEError(503, f"{kode}_UNAVAILABLE", f"Gemini menjawab HTTP {r.status_code}")
     try:
         parts = r.json()["candidates"][0]["content"]["parts"]
         return "".join(p.get("text", "") for p in parts)

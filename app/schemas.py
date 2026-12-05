@@ -7,7 +7,7 @@ from typing import Literal, Optional
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 ContractVersion = Literal["1"]
 
@@ -138,7 +138,28 @@ class ChatRequest(_Base):
     contract_version: ContractVersion
     message: str = Field(min_length=1, max_length=1000)
     intent: Optional[Literal["prediction", "sales", "system_guide", "other"]] = None
-    context: dict = Field(default_factory=dict)
+    context: dict = Field(default_factory=dict, description=(
+        "Konteks terbatas dari Back-end: ringkasan penjualan dan prediksi terakhir. Bentuk bebas; "
+        "disarankan {\"latest_prediction\": {\"target_date\", \"items\": [...]}, \"sales_summary\": {...}}"))
+
+
+class ChatSource(BaseModel):
+    title: str
+    type: str
+
+
+class ChatNavigation(BaseModel):
+    route: str
+    label: str
+
+
+class ChatResponse(BaseModel):
+    contract_version: ContractVersion = "1"
+    answer: str
+    intent: Literal["prediction", "sales", "system_guide", "other"]
+    sources: list[ChatSource] = Field(default_factory=list)
+    navigation: Optional[ChatNavigation] = None
+    _guardrail: Optional[str] = PrivateAttr(default=None)
 
 
 # ---------------- format error (untuk dokumentasi Swagger) ----------------

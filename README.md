@@ -7,7 +7,7 @@ Layanan AI untuk aplikasi BanaPlan (Capstone Asah 2026, tim A26-CS048), sesuai K
 | `GET /health` | Cek layanan hidup (tanpa API key) |
 | `POST /v1/forecast` | Prediksi permintaan dan rekomendasi produksi per produk (LightGBM, cadangan rata-rata 7 hari) |
 | `POST /v1/explanations` | Penjelasan rekomendasi dalam bahasa Indonesia (Gemini API) |
-| `POST /v1/assistant/chat` | AI Assistant (fitur tambahan, belum tersedia) |
+| `POST /v1/assistant/chat` | AI Assistant: jawaban dari dokumen internal Bananettes (RAG), intent, dan guardrails (Gemini API) |
 
 Dokumentasi interaktif: `/docs`. Semua endpoint selain `/health` memerlukan header `X-API-Key`.
 
