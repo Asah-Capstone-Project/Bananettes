@@ -1,4 +1,4 @@
-"""Layanan AI BanaPlan (AE) - FastAPI, mengikuti Kontrak API v1.2 bagian 5.
+"""Layanan AI BanaPlan (AE) - FastAPI, mengikuti Kontrak API v1.4.
 
 Jalankan lokal (dari folder ae/service):
     ..\\.venv\\Scripts\\python -m uvicorn app.main:app --reload --port 7860
@@ -37,7 +37,7 @@ app = FastAPI(
     title="BanaPlan AI Service",
     version="0.2.0",
     description=("Layanan forecast, penjelasan, dan AI Assistant untuk Back-end BanaPlan. "
-                 "Kontrak API v1.2, contract_version \"1\"."),
+                 "Kontrak API v1.4, contract_version \"1\"."),
 )
 pasang_handler(app)
 

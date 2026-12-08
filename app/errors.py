@@ -1,4 +1,4 @@
-"""Format error AE: {"error": {"code": "...", "message": "..."}} (Kontrak API v1.2 bagian 5)."""
+"""Format error AE: {"error": {"code": "...", "message": "..."}} (Kontrak API v1.4)."""
 from __future__ import annotations
 
 import logging

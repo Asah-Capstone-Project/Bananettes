@@ -35,7 +35,7 @@ ZONA = ZoneInfo("Asia/Makassar")
 MAKS_KARAKTER = 1000
 MAKS_KONTEKS = 4000
 
-# Intent internal -> intent kontrak (Kontrak API v1.2: prediction, sales, system_guide, other).
+# Intent internal -> intent kontrak (Kontrak API v1.4: prediction, sales, system_guide, other).
 KE_KONTRAK = {
     "prediction": "prediction",
     "sales": "sales",

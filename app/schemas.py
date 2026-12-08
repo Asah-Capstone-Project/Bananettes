@@ -1,4 +1,4 @@
-"""Skema request/respons sesuai Kontrak API v1.2 bagian 5 (Back-end -> AE)."""
+"""Skema request/respons sesuai Kontrak API v1.4 (Back-end -> AE)."""
 from __future__ import annotations
 
 from datetime import date

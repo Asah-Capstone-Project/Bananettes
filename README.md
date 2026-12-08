@@ -1,6 +1,6 @@
 # BanaPlan AI Service
 
-Layanan AI untuk aplikasi BanaPlan (Capstone Asah 2026, tim A26-CS048), sesuai Kontrak API v1.2.
+Layanan AI untuk aplikasi BanaPlan (Capstone Asah 2026, tim A26-CS048), sesuai Kontrak API v1.4.
 
 | Endpoint | Keterangan |
 |---|---|
