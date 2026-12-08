@@ -1,4 +1,4 @@
-"""Layanan AI BanaPlan (AE) - FastAPI, mengikuti Kontrak API v1.4.
+"""Layanan AI Bananettes (AE) - FastAPI, mengikuti Kontrak API v1.4.
 
 Jalankan lokal (dari folder ae/service):
     ..\\.venv\\Scripts\\python -m uvicorn app.main:app --reload --port 7860
@@ -34,9 +34,9 @@ log = logging.getLogger("ae")
 ERR = {"model": ErrorBody, "description": 'Format: {"error": {"code": "...", "message": "..."}}'}
 
 app = FastAPI(
-    title="BanaPlan AI Service",
+    title="Bananettes AI Service",
     version="0.2.0",
-    description=("Layanan forecast, penjelasan, dan AI Assistant untuk Back-end BanaPlan. "
+    description=("Layanan forecast, penjelasan, dan AI Assistant untuk Back-end Bananettes. "
                  "Kontrak API v1.4, contract_version \"1\"."),
 )
 pasang_handler(app)

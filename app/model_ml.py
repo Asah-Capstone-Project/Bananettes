@@ -1,4 +1,4 @@
-"""Pembungkus model ML BanaPlan, dipakai saat pelatihan dan di layanan API.
+"""Pembungkus model ML Bananettes, dipakai saat pelatihan dan di layanan API.
 
 Dua cara memprediksi (`mode_target`):
 - "langsung": model menebak jumlah terjual secara langsung.

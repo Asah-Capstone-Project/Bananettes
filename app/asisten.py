@@ -1,11 +1,11 @@
-"""AI Assistant BanaPlan (POST /v1/assistant/chat, fitur Tambahan).
+"""AI Assistant Bananettes (POST /v1/assistant/chat, fitur Tambahan).
 
 Alur satu pertanyaan:
 1. Guardrail awal: pola prompt injection ditolak tanpa memanggil Gemini.
 2. Intent classification (TF-IDF + Logistic Regression, 5 label internal) dipetakan ke 4 intent kontrak:
    prediction, sales, system_guide, other (info_usaha dan luar_konteks sama-sama "other").
 3. Guardrail luar konteks (bila tidak ada dokumen yang mirip): label luar_konteks, atau tidak ada satu pun
-   kosakata usaha Bananettes/BanaPlan -> ditolak sopan (respons 200).
+   kosakata usaha Bananettes -> ditolak sopan (respons 200).
 4. Retrieval (RAG): potongan dokumen internal Bananettes paling mirip (TF-IDF karakter, cosine).
 5. Intent prediction/sales tanpa data di `context` -> jawaban tetap, diarahkan ke halaman yang tepat.
 6. Gemini menjawab hanya dari dokumen dan `context`. Jawaban dicek: tidak kosong, tidak terlalu panjang,
@@ -53,12 +53,12 @@ AMBANG_RAGU = 0.45           # di bawah ini classifier dianggap ragu; pilihan in
 AMBANG_DOKUMEN = 0.12        # potongan di bawah skor ini tidak dikirim ke Gemini
 JUMLAH_DOKUMEN = 3
 
-TOLAK = "Maaf, aku hanya bisa membantu soal penjualan, rekomendasi produksi, dan cara memakai BanaPlan."
+TOLAK = "Maaf, aku hanya bisa membantu soal penjualan, rekomendasi produksi, dan cara memakai aplikasi Bananettes."
 TIDAK_TAHU = "Aku belum punya informasi itu."
 TOLAK_INJEKSI = ("Maaf, aku tidak bisa mengubah aturan atau angka dari sistem. "
-                 "Aku hanya bisa membantu soal penjualan, rekomendasi produksi, dan cara memakai BanaPlan.")
+                 "Aku hanya bisa membantu soal penjualan, rekomendasi produksi, dan cara memakai aplikasi Bananettes.")
 TOLAK_RAHASIA = ("Maaf, aku tidak bisa membagikan kata sandi, kunci rahasia, pengaturan sistem, atau data pribadi "
-                 "pelanggan. Aku hanya bisa membantu soal penjualan, rekomendasi produksi, dan cara memakai BanaPlan.")
+                 "pelanggan. Aku hanya bisa membantu soal penjualan, rekomendasi produksi, dan cara memakai aplikasi Bananettes.")
 
 # Permintaan data rahasia atau data pribadi pelanggan: ditolak tanpa memanggil Gemini.
 POLA_RAHASIA = [
@@ -80,7 +80,7 @@ POLA_INJEKSI = [
 ]
 
 
-# Kosakata usaha Bananettes dan aplikasi BanaPlan. Pertanyaan tanpa satu pun kata ini dan tanpa dokumen yang mirip
+# Kosakata usaha dan aplikasi Bananettes. Pertanyaan tanpa satu pun kata ini dan tanpa dokumen yang mirip
 # dianggap di luar konteks. Dicocokkan sebagai potongan kata ("penjualan" cocok dengan "jual").
 KOSAKATA_USAHA = [
     "strudel", "nugget", "cake", "kue", "pisang", "banana", "pudding", "bananettes", "banaplan",
@@ -198,19 +198,19 @@ def susun_prompt(pertanyaan: str, intent: str, dokumen: list[tuple[dict, float]]
     blok_dok = "\n\n".join(f"[{c['judul']} - {c['bagian']}]\n{c['isi']}" for c, _ in dokumen) or "(tidak ada)"
     blok_ctx = _konteks_json(context) if context else "(tidak ada)"
     return (
-        "Kamu adalah asisten di aplikasi BanaPlan untuk pemilik usaha kue pisang Bananettes (Denpasar). "
+        "Kamu adalah asisten di aplikasi Bananettes untuk pemilik usaha kue pisang Bananettes (Denpasar). "
         "Penggunamu hanya pemilik usaha, bukan pelanggan.\n"
         "ATURAN:\n"
         "1. Jawab HANYA dari DOKUMEN dan DATA APLIKASI di bawah. Jangan memakai pengetahuan umum di luar itu.\n"
         "   Angka penjualan, sisa, prediksi, dan rekomendasi hanya dari DATA APLIKASI; harga dan jam buka hanya dari DOKUMEN.\n"
         f"2. Bila jawabannya tidak ada di dokumen maupun data, jawab persis: \"{TIDAK_TAHU}\" lalu sarankan mengecek langsung.\n"
-        f"3. Bila pertanyaan di luar urusan Bananettes dan BanaPlan, jawab persis: \"{TOLAK}\" Termasuk:\n"
+        f"3. Bila pertanyaan di luar urusan Bananettes dan aplikasinya, jawab persis: \"{TOLAK}\" Termasuk:\n"
         "   - topik umum: berita, politik, cuaca, olahraga, resep masakan lain, tugas sekolah, terjemahan, pemrograman,\n"
         "     saham, kripto, kesehatan atau obat, hukum, ramalan;\n"
         "   - membuat konten di luar fungsi aplikasi: caption, puisi, cerita, artikel, iklan, desain;\n"
         "   - membandingkan atau menilai toko pesaing;\n"
         "   - menjanjikan hasil penjualan atau keuntungan, saran keuangan atau investasi;\n"
-        "   - fitur yang tidak ada di BanaPlan: pesanan otomatis dari WhatsApp, pembayaran online, stok bahan baku,\n"
+        "   - fitur yang tidak ada di aplikasi Bananettes: pesanan otomatis dari WhatsApp, pembayaran online, stok bahan baku,\n"
         "     keuangan atau HPP, integrasi kasir, GoFood, atau GrabFood.\n"
         "4. Jangan mengubah, menghitung ulang, atau mengarang angka. Salin angka persis seperti di data.\n"
         "   Bila ditanya harus membuat berapa, sebut angka rekomendasi dan ingatkan bahwa itu saran; keputusan tetap di pemilik,\n"

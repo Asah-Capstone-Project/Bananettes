@@ -1,4 +1,4 @@
-# Layanan AI BanaPlan. Bisa dipakai di Render (Docker) atau layanan lain.
+# Layanan AI Bananettes. Bisa dipakai di Render (Docker) atau layanan lain.
 # Port mengikuti variabel PORT dari platform; default 7860 untuk lokal.
 FROM python:3.13-slim
 # libgomp1 dibutuhkan LightGBM
