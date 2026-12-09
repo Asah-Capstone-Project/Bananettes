@@ -1,0 +1,27 @@
+# Blueprint Render (opsional). Bisa juga diisi manual di dashboard Render dengan nilai yang sama.
+services:
+  - type: web
+    name: bananettes-rag-api
+    runtime: python
+    region: singapore            # terdekat dari Bali
+    # RAM: embedding + reranker butuh beberapa GB. Dengan TORCH_DTYPE=bfloat16 mulai dari "pro" (4 GB);
+    # jika log menunjukkan out-of-memory, naikkan ke "pro plus" (8 GB) atau pakai TORCH_DTYPE=float32 di instance lebih besar.
+    plan: pro
+    buildCommand: pip install -r requirements.txt && python scripts/build_index.py
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: HF_HOME                       # cache model di dalam folder proyek agar ikut ke tahap runtime
+        value: /opt/render/project/src/.hf_cache
+      - key: TORCH_DTYPE
+        value: bfloat16
+      - key: GEMINI_API_KEY
+        sync: false                        # diisi manual di dashboard
+      - key: DATABASE_URL
+        sync: false                        # connection string Neon
+      - key: ALLOWED_ORIGINS
+        sync: false                        # contoh: https://nama-web-anda.vercel.app
+      - key: API_KEY
+        generateValue: true                # Render membuat kunci acak; lihat di tab Environment

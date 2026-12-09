@@ -1,0 +1,23 @@
+# torch versi CPU (jauh lebih kecil dari versi CUDA; cukup untuk server Render tanpa GPU)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+
+# --- API ---
+fastapi>=0.110
+uvicorn[standard]
+pydantic>=2.5
+python-dotenv
+
+# --- LLM (Gemini) ---
+google-genai>=1.51.0
+
+# --- RAG ---
+sentence-transformers>=5.0.0
+faiss-cpu
+rank_bm25
+PySastrawi
+pymupdf>=1.24.3
+numpy
+
+# --- Database riwayat chat (Neon PostgreSQL) ---
+psycopg[binary,pool]>=3.1
