@@ -6,13 +6,15 @@ Alur satu pertanyaan:
    prediction, sales, system_guide, other (info_usaha dan luar_konteks sama-sama "other").
 3. Guardrail luar konteks (bila tidak ada dokumen yang mirip): label luar_konteks, atau tidak ada satu pun
    kosakata usaha Bananettes -> ditolak sopan (respons 200).
-4. Retrieval (RAG): potongan dokumen internal Bananettes paling mirip (TF-IDF karakter, cosine).
+4. Retrieval (RAG): hybrid search ala RAG Puterayasa. Embedding Gemini (makna) + BM25 (kata, stemmer Sastrawi)
+   + TF-IDF karakter (tahan salah ketik), digabung dengan RRF (app/pencarian.py). Sumber: dokumen markdown
+   Bananettes + PDF SOP owner. Bila embedding Gemini gagal, pencarian tetap jalan dengan BM25 + TF-IDF.
 5. Intent prediction/sales tanpa data di `context` -> jawaban tetap, diarahkan ke halaman yang tepat.
 6. Gemini menjawab hanya dari dokumen dan `context`. Jawaban dicek: tidak kosong, tidak terlalu panjang,
    dan setiap angka harus ada di data (anti mengarang angka).
 7. Navigasi hanya dari daftar rute aplikasi (rute_aplikasi.json, sesuai Kontrak API v1.4).
 
-Model dan potongan dokumen dibangun oleh scripts/bangun_asisten.py -> model/asisten.joblib.
+Model, potongan dokumen, embedding, dan indeks BM25 dibangun oleh scripts/bangun_asisten.py -> model/asisten.joblib.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from zoneinfo import ZoneInfo
 import joblib
 import numpy as np
 
+from . import pencarian
 from .errors import AEError
 from .explain import NAMA_BULAN, NAMA_HARI, panggil_gemini
 from .schemas import ChatRequest, ChatResponse
@@ -48,10 +51,18 @@ DARI_KONTRAK = {"prediction": "prediction", "sales": "sales", "system_guide": "s
 
 # Ambang dipilih dari evaluasi (scripts/evaluasi_asisten.py); lihat README bagian AI Assistant.
 AMBANG_LUAR_KONTEKS = 0.40   # peluang minimal label luar_konteks agar ditolak
-AMBANG_DOKUMEN_KUAT = 0.30   # bila dokumen semirip ini, pertanyaan tidak ditolak walau label luar_konteks
 AMBANG_RAGU = 0.45           # di bawah ini classifier dianggap ragu; pilihan intent pengguna dipakai
-AMBANG_DOKUMEN = 0.12        # potongan di bawah skor ini tidak dikirim ke Gemini
+# Skor dokumen = cosine embedding Gemini (mode utama) atau cosine TF-IDF (cadangan bila embedding gagal).
+# Skala keduanya berbeda, jadi ambangnya terpisah.
+AMBANG_DOKUMEN_KUAT = 0.30   # TF-IDF: bila dokumen semirip ini, pertanyaan tidak ditolak walau label luar_konteks
+AMBANG_DOKUMEN = 0.12        # TF-IDF: potongan di bawah skor ini tidak dikirim ke Gemini
+# Kalibrasi embedding (2026-12-09, 54 pertanyaan sah vs 24 luar konteks/injeksi): skor teratas pertanyaan sah
+# 0.668-0.817, luar konteks 0.528-0.671 (injeksi ditolak lebih dulu oleh pola).
+AMBANG_DENSE_KUAT = 0.70     # embedding: sama fungsinya dengan AMBANG_DOKUMEN_KUAT
+AMBANG_DENSE = 0.62          # embedding: sama fungsinya dengan AMBANG_DOKUMEN
 JUMLAH_DOKUMEN = 3
+BOBOT_RRF = {"dense": 1.0, "bm25": 1.0, "tfidf": 0.5}
+KANDIDAT_RRF = 20
 
 TOLAK = "Maaf, aku hanya bisa membantu soal penjualan, rekomendasi produksi, dan cara memakai aplikasi Bananettes."
 TIDAK_TAHU = "Aku belum punya informasi itu."
@@ -91,6 +102,8 @@ KOSAKATA_USAHA = [
     "stok", "bahan", "pesan", "order", "harga", "toko", "buka", "tutup", "jam", "alamat", "lokasi",
     "gofood", "grabfood", "whatsapp", "pelanggan", "komplain", "keluhan", "kualitas", "qc", "kemas",
     "kirim", "kurir", "dapur", "kebersihan", "sop", "staf", "owner", "promo", "simpan", "awet", "tahan",
+    "karyawan", "pelatihan", "inventaris", "inventory", "kedaluwarsa", "expired", "fifo", "fefo", "cod",
+    "paperbag", "kemasan", "kecelakaan",
     "halo", "hai", "pagi", "siang", "sore", "malam", "makasih", "terima kasih", "kamu", "bantu",
 ]
 
@@ -131,11 +144,31 @@ def klasifikasi(teks: str) -> tuple[str, float, dict[str, float]]:
     return kelas[i], float(peluang[i]), semua
 
 
-def cari_dokumen(teks: str, k: int = JUMLAH_DOKUMEN) -> list[tuple[dict, float]]:
+def ambang(dense: bool) -> tuple[float, float]:
+    """(ambang dokumen kuat, ambang dokumen dipakai) sesuai jenis skor."""
+    return (AMBANG_DENSE_KUAT, AMBANG_DENSE) if dense else (AMBANG_DOKUMEN_KUAT, AMBANG_DOKUMEN)
+
+
+def cari_dokumen(teks: str, k: int = JUMLAH_DOKUMEN, q_emb: np.ndarray | None = None) -> list[tuple[dict, float]]:
+    """Hybrid search: urutan dari RRF (embedding + BM25 + TF-IDF). Skor yang dikembalikan = cosine embedding
+    bila q_emb ada, selain itu cosine TF-IDF (dipakai untuk ambang, lihat ambang())."""
     m = muat()
     q = m["retriever"].transform([normalisasi(teks)])
-    skor = (m["matriks"] @ q.T).toarray().ravel()
-    urut = np.argsort(-skor)[:k]
+    s_tfidf = (m["matriks"] @ q.T).toarray().ravel()
+    peringkat = [list(np.argsort(-s_tfidf)[:KANDIDAT_RRF])]
+    bobot = [BOBOT_RRF["tfidf"]]
+    if "bm25" in m:
+        s_bm25 = pencarian.skor_bm25(m["bm25"], teks)
+        peringkat.append([i for i in np.argsort(-s_bm25)[:KANDIDAT_RRF] if s_bm25[i] > 0])
+        bobot.append(BOBOT_RRF["bm25"])
+    dense = q_emb is not None and "embedding" in m
+    if dense:
+        s_dense = m["embedding"] @ q_emb
+        peringkat.append(list(np.argsort(-s_dense)[:KANDIDAT_RRF]))
+        bobot.append(BOBOT_RRF["dense"])
+    gabung = pencarian.rrf(peringkat, bobot)
+    urut = sorted(gabung, key=lambda i: -gabung[i])[:k]
+    skor = s_dense if dense else s_tfidf
     return [(m["chunks"][i], float(skor[i])) for i in urut]
 
 
@@ -210,8 +243,10 @@ def susun_prompt(pertanyaan: str, intent: str, dokumen: list[tuple[dict, float]]
         "   - membuat konten di luar fungsi aplikasi: caption, puisi, cerita, artikel, iklan, desain;\n"
         "   - membandingkan atau menilai toko pesaing;\n"
         "   - menjanjikan hasil penjualan atau keuntungan, saran keuangan atau investasi;\n"
-        "   - fitur yang tidak ada di aplikasi Bananettes: pesanan otomatis dari WhatsApp, pembayaran online, stok bahan baku,\n"
-        "     keuangan atau HPP, integrasi kasir, GoFood, atau GrabFood.\n"
+        "   - meminta aplikasi melakukan fitur yang tidak ada: pesanan otomatis dari WhatsApp, pembayaran online,\n"
+        "     mencatat stok bahan baku, keuangan atau HPP, integrasi kasir, GoFood, atau GrabFood.\n"
+        "   Pertanyaan tentang prosedur kerja yang ada di DOKUMEN (SOP pesanan, pengecekan stok bahan, pelatihan\n"
+        "   karyawan, QC, keselamatan kerja) BUKAN di luar urusan: jawab dari DOKUMEN.\n"
         "4. Jangan mengubah, menghitung ulang, atau mengarang angka. Salin angka persis seperti di data.\n"
         "   Bila ditanya harus membuat berapa, sebut angka rekomendasi dan ingatkan bahwa itu saran; keputusan tetap di pemilik,\n"
         "   dan pesanan pre-order yang sudah masuk ditambahkan sendiri.\n"
@@ -264,30 +299,40 @@ def _tolak(jenis: str) -> ChatResponse:
     return _respons(jenis, answer=teks, intent="other", sources=[], navigation=None)
 
 
-def _sumber(intent: str, dokumen: list[tuple[dict, float]], context: dict) -> list[dict]:
+def _sumber(intent: str, dokumen: list[tuple[dict, float]], context: dict, batas: float) -> list[dict]:
     hasil = []
     if intent == "prediction" and context:
         hasil.append({"title": _cari_tanggal_prediksi(context) or "Prediksi terakhir", "type": "prediksi"})
     if intent == "sales" and context:
         hasil.append({"title": "Ringkasan penjualan", "type": "penjualan"})
     if dokumen:
-        teratas = dokumen[0][1]
-        for c, s in dokumen:
-            if s >= AMBANG_DOKUMEN and s >= 0.7 * teratas:
+        teratas = max(s for _, s in dokumen)
+        # Skor embedding berdekatan (0.6-0.8), jadi sumber dibatasi selisih dari skor teratas, bukan rasio.
+        dekat = teratas - 0.05 if batas == AMBANG_DENSE else 0.7 * teratas
+        for c, s in sorted(dokumen, key=lambda d: -d[1]):
+            if s >= batas and s >= dekat:
                 hasil.append({"title": f"{c['judul']}: {c['bagian']}", "type": "panduan"})
     return hasil
 
 
-def cek_guardrail(pesan: str) -> tuple[str, float, list[tuple[dict, float]], str | None]:
-    """Guardrail sebelum Gemini. Mengembalikan (label, peluang, dokumen, jenis_penolakan atau None)."""
+def pola_ditolak(pesan: str) -> str | None:
+    """Prompt injection atau permintaan data rahasia: ditolak sebelum memanggil Gemini sama sekali."""
     if any(re.search(p, pesan.lower()) for p in POLA_INJEKSI):
-        return "luar_konteks", 1.0, [], "injeksi"
+        return "injeksi"
     if any(re.search(p, pesan.lower()) for p in POLA_RAHASIA):
-        return "luar_konteks", 1.0, [], "rahasia"
+        return "rahasia"
+    return None
+
+
+def cek_guardrail(pesan: str, q_emb: np.ndarray | None = None) -> tuple[str, float, list[tuple[dict, float]], str | None]:
+    """Guardrail sebelum Gemini. Mengembalikan (label, peluang, dokumen, jenis_penolakan atau None)."""
+    jenis = pola_ditolak(pesan)
+    if jenis:
+        return "luar_konteks", 1.0, [], jenis
     label, peluang, _ = klasifikasi(pesan)
-    dokumen = cari_dokumen(pesan)
-    skor_dok = dokumen[0][1] if dokumen else 0.0
-    if skor_dok < AMBANG_DOKUMEN_KUAT:
+    dokumen = cari_dokumen(pesan, q_emb=q_emb)
+    skor_dok = max((s for _, s in dokumen), default=0.0)
+    if skor_dok < ambang(q_emb is not None)[0]:
         if label == "luar_konteks" and peluang >= AMBANG_LUAR_KONTEKS:
             return label, peluang, dokumen, "luar_konteks"
         if not ada_kosakata_usaha(pesan):
@@ -300,8 +345,15 @@ async def jawab(req: ChatRequest) -> ChatResponse:
     if not pesan:
         raise AEError(400, "INVALID_INPUT", "message tidak boleh kosong")
 
-    # 1-3. Intent, retrieval, dan guardrail awal (injeksi, luar konteks)
-    label, peluang, dokumen, ditolak = cek_guardrail(pesan)
+    # 1-3. Intent, retrieval, dan guardrail awal (injeksi, luar konteks).
+    # Embedding pertanyaan hanya dihitung bila lolos pola injeksi/rahasia (hemat panggilan Gemini).
+    q_emb = None if pola_ditolak(pesan) else await pencarian.embed_pertanyaan(pesan)
+    m = muat()
+    if q_emb is not None and (q_emb.shape[-1] != m.get("embed_dim", -1)
+                              or m.get("embed_model") != pencarian.model_embedding()):
+        q_emb = None  # vektor dokumen dibuat dengan model lain: jangan dibandingkan
+    batas_dok = ambang(q_emb is not None)[1]
+    label, peluang, dokumen, ditolak = cek_guardrail(pesan, q_emb)
     if ditolak:
         return _tolak(ditolak)
     if label == "luar_konteks":
@@ -323,7 +375,7 @@ async def jawab(req: ChatRequest) -> ChatResponse:
             intent=intent, sources=[], navigation=pilih_navigasi("sales", "catat", []))
 
     # 5. RAG + Gemini
-    dipakai = [(c, s) for c, s in dokumen if s >= AMBANG_DOKUMEN]
+    dipakai = [(c, s) for c, s in dokumen if s >= batas_dok]
     prompt = susun_prompt(pesan, intent, dipakai, context)
     mentah = await panggil_gemini(prompt, kode="ASSISTANT", max_tokens=400)
     hari_ini = datetime.now(ZONA).date()
@@ -337,4 +389,4 @@ async def jawab(req: ChatRequest) -> ChatResponse:
     if TIDAK_TAHU.lower()[:25] in teks.lower():
         return _respons("tidak_tahu", answer=teks, intent=intent, sources=[], navigation=navigasi)
 
-    return _respons(None, answer=teks, intent=intent, sources=_sumber(intent, dipakai, context), navigation=navigasi)
+    return _respons(None, answer=teks, intent=intent, sources=_sumber(intent, dipakai, context, batas_dok), navigation=navigasi)
